@@ -1,0 +1,933 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <title>NBU Smart Attendance | ระบบเช็กชื่อเข้าเรียนด้วย QR Code</title>
+  <!-- Google Fonts: Prompt -->
+  <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Chart.js -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <!-- QRCode.js สำหรับสร้าง QR Code -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <!-- HTML5-QRCode สำหรับเปิดกล้องสแกน -->
+  <script src="https://unpkg.com/html5-qrcode" type="text/javascript"></script>
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <!-- SweetAlert2 -->
+  <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+
+  <style>
+    body {
+      font-family: 'Prompt', sans-serif;
+      background: linear-gradient(135deg, #f0f4f8 0%, #e2e8f0 100%);
+      min-height: 100vh;
+    }
+    .glass-card {
+      background: rgba(255, 255, 255, 0.92);
+      backdrop-filter: blur(12px);
+      border: 1px solid rgba(255, 255, 255, 0.6);
+      box-shadow: 0 10px 30px -5px rgba(15, 23, 42, 0.08);
+    }
+    .nbu-gradient {
+      background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 60%, #2563eb 100%);
+    }
+    .nbu-gold-accent {
+      background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
+    }
+    .tab-active {
+      background: #1e3a8a;
+      color: #ffffff;
+      box-shadow: 0 4px 14px 0 rgba(30, 58, 138, 0.35);
+    }
+    @keyframes pulse-ring {
+      0% { transform: scale(0.95); opacity: 0.7; }
+      50% { transform: scale(1.05); opacity: 0.3; }
+      100% { transform: scale(0.95); opacity: 0.7; }
+    }
+    .animate-pulse-ring {
+      animation: pulse-ring 2.5s infinite ease-in-out;
+    }
+    @media print {
+      .no-print { display: none !important; }
+      body { background: white !important; }
+      .glass-card { box-shadow: none !important; border: 1px solid #cbd5e1 !important; }
+    }
+  </style>
+</head>
+<body class="text-slate-800 antialiased">
+
+  <!-- Top Navigation Bar -->
+  <nav class="nbu-gradient text-white shadow-xl sticky top-0 z-50 no-print">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <div class="flex flex-col md:flex-row justify-between items-center py-3.5 gap-3">
+        <!-- Brand Logo -->
+        <div class="flex items-center space-x-3.5">
+          <div class="w-11 h-11 rounded-xl nbu-gold-accent flex items-center justify-center shadow-lg text-white font-bold text-xl">
+            <i data-lucide="qr-code" class="w-6 h-6"></i>
+          </div>
+          <div>
+            <h1 class="text-lg sm:text-xl font-bold tracking-tight leading-tight">NBU Smart Attendance</h1>
+            <p class="text-xs text-blue-200 font-light">ระบบเช็กชื่อเข้าเรียนด้วยคิวอาร์โค้ด • มหาวิทยาลัยนอร์ทกรุงเทพ</p>
+          </div>
+        </div>
+
+        <!-- Role / View Switcher Tabs -->
+        <div class="flex flex-wrap justify-center bg-slate-900/50 p-1.5 rounded-2xl border border-white/10 backdrop-blur-md gap-1">
+          <button onclick="switchTab('student')" id="tab-student" class="tab-btn tab-active px-4 py-2 rounded-xl text-sm font-medium transition-all flex items-center gap-2">
+            <i data-lucide="scan-line" class="w-4 h-4"></i>
+            <span>นักศึกษาสแกน</span>
+          </button>
+          <button onclick="switchTab('lecturer')" id="tab-lecturer" class="tab-btn text-blue-100 hover:text-white px-4 py-2 rounded-xl text-sm font-medium transition-all flex items-center gap-2">
+            <i data-lucide="monitor-play" class="w-4 h-4"></i>
+            <span>สร้าง QR คาบเรียน</span>
+          </button>
+          <button onclick="switchTab('dashboard')" id="tab-dashboard" class="tab-btn text-blue-100 hover:text-white px-4 py-2 rounded-xl text-sm font-medium transition-all flex items-center gap-2">
+            <i data-lucide="bar-chart-3" class="w-4 h-4"></i>
+            <span>แดชบอร์ดสถิติ</span>
+          </button>
+          <button onclick="switchTab('admin')" id="tab-admin" class="tab-btn text-blue-100 hover:text-white px-4 py-2 rounded-xl text-sm font-medium transition-all flex items-center gap-2">
+            <i data-lucide="users" class="w-4 h-4"></i>
+            <span>จัดการข้อมูล</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </nav>
+
+  <!-- Main Content Container -->
+  <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+
+    <!-- ========================================== -->
+    <!-- TAB 1: STUDENT SCAN & HISTORY (นักศึกษา)     -->
+    <!-- ========================================== -->
+    <section id="view-student" class="view-section space-y-6">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        
+        <!-- Left: QR Scanner & Check-in Form -->
+        <div class="lg:col-span-7 glass-card rounded-3xl p-6 sm:p-8">
+          <div class="flex items-center justify-between mb-6">
+            <div>
+              <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-blue-100 text-blue-800 mb-2">
+                <span class="w-2 h-2 rounded-full bg-blue-600 animate-ping"></span> Student Portal
+              </span>
+              <h2 class="text-2xl font-bold text-slate-900">เช็กชื่อเข้าชั้นเรียน</h2>
+              <p class="text-sm text-slate-500">กรอกรหัสนักศึกษาและเปิดกล้องสแกน QR Code ประจำคาบเรียน</p>
+            </div>
+            <div class="w-12 h-12 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center">
+              <i data-lucide="smartphone" class="w-6 h-6"></i>
+            </div>
+          </div>
+
+          <div class="space-y-4">
+            <div>
+              <label class="block text-sm font-medium text-slate-700 mb-1.5">รหัสนักศึกษา (Student ID) <span class="text-rose-500">*</span></label>
+              <div class="relative">
+                <i data-lucide="id-card" class="w-5 h-5 text-slate-400 absolute left-3.5 top-3.5"></i>
+                <input type="text" id="stu-checkin-id" placeholder="เช่น 6612040101" 
+                  class="w-full pl-11 pr-4 py-3 bg-white border border-slate-300 rounded-2xl focus:ring-2 focus:ring-blue-600 focus:border-blue-600 outline-none text-base font-medium transition">
+              </div>
+            </div>
+
+            <!-- Camera Scanner Box -->
+            <div class="bg-slate-900 rounded-2xl p-4 text-center relative overflow-hidden">
+              <div id="qr-reader" class="w-full max-w-sm mx-auto rounded-xl overflow-hidden"></div>
+              <div id="scanner-placeholder" class="py-10 px-4 text-slate-300 flex flex-col items-center">
+                <div class="w-16 h-16 rounded-full bg-slate-800 flex items-center justify-center mb-3 text-blue-400">
+                  <i data-lucide="camera" class="w-8 h-8"></i>
+                </div>
+                <p class="text-sm font-medium text-white mb-1">กล้องสแกน QR Code พร้อมใช้งาน</p>
+                <p class="text-xs text-slate-400 mb-4">กดปุ่มด้านล่างเพื่อเปิดกล้องสมาร์ทโฟนของคุณ</p>
+                <button onclick="startScanner()" id="btn-start-scan" class="px-6 py-2.5 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-sm font-medium shadow-lg shadow-blue-600/30 transition flex items-center gap-2">
+                  <i data-lucide="scan" class="w-4 h-4"></i> เปิดกล้องสแกนคิวอาร์โค้ด
+                </button>
+              </div>
+              <button onclick="stopScanner()" id="btn-stop-scan" class="hidden mt-3 px-5 py-2 bg-rose-600 hover:bg-rose-500 text-white rounded-xl text-xs font-medium transition">
+                ปิดกล้องสแกน
+              </button>
+            </div>
+
+            <!-- Manual Session Token Fallback -->
+            <div class="pt-3 border-t border-slate-200">
+              <p class="text-xs font-medium text-slate-500 mb-2">หรือกรอกรหัสเซสชัน (Session Token) กรณีกล้องขัดข้อง:</p>
+              <div class="flex flex-col sm:flex-row gap-2">
+                <input type="text" id="manual-session-token" placeholder="วางรหัส NBU-SWE-204-..." 
+                  class="flex-1 px-4 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm focus:ring-2 focus:ring-blue-600 outline-none">
+                <button onclick="handleManualCheckIn()" class="px-5 py-2.5 bg-slate-800 hover:bg-slate-900 text-white rounded-xl text-sm font-medium transition flex items-center justify-center gap-2">
+                  <i data-lucide="check-circle-2" class="w-4 h-4"></i> ยืนยันเช็กชื่อ
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right: Student Personal Attendance History -->
+        <div class="lg:col-span-5 glass-card rounded-3xl p-6 sm:p-8 flex flex-col justify-between">
+          <div>
+            <div class="flex items-center justify-between mb-6">
+              <div>
+                <h3 class="text-xl font-bold text-slate-900">ตรวจสอบประวัติการเข้าเรียน</h3>
+                <p class="text-xs text-slate-500">เช็กสิทธิ์การสอบปลายภาค (เกณฑ์ขั้นต่ำ 80%)</p>
+              </div>
+              <div class="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center">
+                <i data-lucide="history" class="w-5 h-5"></i>
+              </div>
+            </div>
+
+            <div class="flex gap-2 mb-6">
+              <input type="text" id="history-student-id" placeholder="กรอกรหัสนักศึกษา..." 
+                class="flex-1 px-4 py-2.5 bg-white border border-slate-300 rounded-xl text-sm focus:ring-2 focus:ring-blue-600 outline-none">
+              <button onclick="loadStudentHistory()" class="px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-sm font-medium transition flex items-center gap-1.5">
+                <i data-lucide="search" class="w-4 h-4"></i> ค้นหา
+              </button>
+            </div>
+
+            <!-- Result Area -->
+            <div id="student-history-result" class="space-y-4">
+              <div class="text-center py-12 px-4 bg-slate-50/80 rounded-2xl border border-dashed border-slate-300">
+                <i data-lucide="file-search" class="w-10 h-10 text-slate-400 mx-auto mb-2"></i>
+                <p class="text-sm text-slate-500">กรอกรหัสนักศึกษาเพื่อดูสถิติร้อยละการเข้าเรียนและสถานะสิทธิ์สอบ</p>
+              </div>
+            </div>
+          </div>
+
+          <!-- University Policy Note -->
+          <div class="mt-6 p-4 rounded-2xl bg-blue-50/80 border border-blue-100 flex items-start gap-3">
+            <i data-lucide="info" class="w-5 h-5 text-blue-600 shrink-0 mt-0.5"></i>
+            <p class="text-xs text-blue-900 leading-relaxed">
+              <strong>ระเบียบมหาวิทยาลัยนอร์ทกรุงเทพ:</strong> นักศึกษาต้องมีเวลาเข้าชั้นเรียนไม่น้อยกว่าร้อยละ 80 ของเวลาเรียนทั้งหมดตลอดภาคการศึกษา จึงจะมีสิทธิ์เข้ารับการสอบวัดผลปลายภาค
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========================================== -->
+    <!-- TAB 2: LECTURER DYNAMIC QR GENERATOR       -->
+    <!-- ========================================== -->
+    <section id="view-lecturer" class="view-section hidden">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        
+        <!-- Left: Session Settings -->
+        <div class="lg:col-span-5 glass-card rounded-3xl p-6 sm:p-8">
+          <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-amber-100 text-amber-800 mb-2">
+            Lecturer Control Panel
+          </span>
+          <h2 class="text-2xl font-bold text-slate-900 mb-1">สร้างจุดเช็กชื่อประจำคาบเรียน</h2>
+          <p class="text-sm text-slate-500 mb-6">สร้าง Dynamic QR Code พร้อมกำหนดเวลามาสายและเวลาหมดอายุ</p>
+
+          <div class="space-y-4">
+            <div>
+              <label class="block text-sm font-medium text-slate-700 mb-1">เลือกรายวิชา (Course)</label>
+              <select id="lec-course-select" class="w-full px-4 py-3 bg-white border border-slate-300 rounded-xl text-sm focus:ring-2 focus:ring-blue-600 outline-none"></select>
+            </div>
+
+            <div>
+              <label class="block text-sm font-medium text-slate-700 mb-1">ชื่อหัวข้อ / ครั้งที่สอน (Session Name)</label>
+              <input type="text" id="lec-session-name" value="สัปดาห์ที่ 14 - การเชื่อมต่อฐานข้อมูลคลาวด์" 
+                class="w-full px-4 py-3 bg-white border border-slate-300 rounded-xl text-sm focus:ring-2 focus:ring-blue-600 outline-none">
+            </div>
+
+            <div class="grid grid-cols-2 gap-4">
+              <div>
+                <label class="block text-sm font-medium text-slate-700 mb-1">เกณฑ์มาสาย (นาที)</label>
+                <input type="number" id="lec-late-min" value="15" min="1" max="120"
+                  class="w-full px-4 py-3 bg-white border border-slate-300 rounded-xl text-sm focus:ring-2 focus:ring-blue-600 outline-none">
+              </div>
+              <div>
+                <label class="block text-sm font-medium text-slate-700 mb-1">อายุ QR Code (นาที)</label>
+                <input type="number" id="lec-expire-min" value="30" min="1" max="180"
+                  class="w-full px-4 py-3 bg-white border border-slate-300 rounded-xl text-sm focus:ring-2 focus:ring-blue-600 outline-none">
+              </div>
+            </div>
+
+            <button onclick="generateDynamicQR()" id="btn-gen-qr" class="w-full py-3.5 nbu-gradient hover:opacity-95 text-white rounded-2xl font-semibold text-base shadow-lg shadow-blue-900/25 transition flex items-center justify-center gap-2 mt-2">
+              <i data-lucide="qr-code" class="w-5 h-5"></i> สร้างคิวอาร์โค้ดเช็กชื่อทันที
+            </button>
+          </div>
+        </div>
+
+        <!-- Right: Live QR Display Screen (For Projector) -->
+        <div class="lg:col-span-7 glass-card rounded-3xl p-6 sm:p-8 flex flex-col items-center justify-center text-center relative">
+          <div id="qr-empty-state" class="py-12">
+            <div class="w-24 h-24 rounded-3xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto mb-4">
+              <i data-lucide="qr-code" class="w-12 h-12"></i>
+            </div>
+            <h3 class="text-lg font-bold text-slate-700">ยังไม่ได้สร้างรหัส QR Code ประจำคาบ</h3>
+            <p class="text-sm text-slate-500 max-w-md mx-auto mt-1">ตั้งค่ารายวิชาและเงื่อนไขเวลาทางด้านซ้าย แล้วกดสร้างเพื่อแสดงผลขึ้นหน้าจอโปรเจกเตอร์ให้นักศึกษาสแกน</p>
+          </div>
+
+          <div id="qr-active-display" class="hidden w-full max-w-md mx-auto space-y-5">
+            <div class="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-emerald-100 text-emerald-800 text-xs font-semibold">
+              <span class="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-ping"></span> กำลังเปิดรับการสแกนเช็กชื่อ (Dynamic Session)
+            </div>
+
+            <div>
+              <h3 id="disp-course-title" class="text-xl font-bold text-slate-900">SWE-204</h3>
+              <p id="disp-session-name" class="text-sm text-slate-600">สัปดาห์ที่ 14</p>
+            </div>
+
+            <!-- QR Frame -->
+            <div class="p-6 bg-white rounded-3xl shadow-xl border-2 border-blue-100 inline-block relative">
+              <div id="qrcode-canvas" class="flex justify-center"></div>
+            </div>
+
+            <!-- Token Copy Box -->
+            <div class="bg-slate-100 px-4 py-2.5 rounded-xl flex items-center justify-between gap-2 border border-slate-200">
+              <code id="disp-token-text" class="text-xs font-mono text-slate-700 truncate">NBU-TOKEN</code>
+              <button onclick="copySessionToken()" class="text-xs bg-white hover:bg-slate-50 text-blue-700 font-medium px-3 py-1.5 rounded-lg border border-slate-200 shadow-sm shrink-0">
+                คัดลอกรหัส
+              </button>
+            </div>
+
+            <div class="grid grid-cols-2 gap-3 text-left bg-blue-50/70 p-4 rounded-2xl border border-blue-100">
+              <div>
+                <p class="text-xs text-slate-500">เกณฑ์เข้าเรียนตรงเวลา</p>
+                <p id="disp-late-info" class="text-sm font-bold text-emerald-700">ภายใน 15 นาทีแรก</p>
+              </div>
+              <div>
+                <p class="text-xs text-slate-500">รหัสหมดอายุเวลา</p>
+                <p id="disp-expire-info" class="text-sm font-bold text-rose-600">--:-- น.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========================================== -->
+    <!-- TAB 3: REAL-TIME STATISTICAL DASHBOARD     -->
+    <!-- ========================================== -->
+    <section id="view-dashboard" class="view-section hidden space-y-6">
+      
+      <!-- Filter & Export Control Bar -->
+      <div class="glass-card rounded-3xl p-5 flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4">
+        <div class="flex flex-wrap items-center gap-3 w-full lg:w-auto">
+          <div>
+            <label class="block text-xs text-slate-500 mb-1">รายวิชา</label>
+            <select id="dash-course-select" onchange="onDashCourseChange()" class="px-3.5 py-2 bg-white border border-slate-300 rounded-xl text-sm font-medium outline-none focus:ring-2 focus:ring-blue-600"></select>
+          </div>
+          <div>
+            <label class="block text-xs text-slate-500 mb-1">คาบเรียน (Session)</label>
+            <select id="dash-session-select" onchange="loadDashboardData()" class="px-3.5 py-2 bg-white border border-slate-300 rounded-xl text-sm font-medium outline-none focus:ring-2 focus:ring-blue-600"></select>
+          </div>
+          <div class="pt-5">
+            <button onclick="loadDashboardData()" class="p-2.5 bg-blue-50 hover:bg-blue-100 text-blue-700 rounded-xl transition" title="รีเฟรชข้อมูลเรียลไทม์">
+              <i data-lucide="refresh-cw" class="w-4 h-4"></i>
+            </button>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-2.5 no-print">
+          <button onclick="exportToCSV()" class="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-sm font-medium shadow-sm transition flex items-center gap-2">
+            <i data-lucide="file-spreadsheet" class="w-4 h-4"></i> Export Excel (CSV)
+          </button>
+          <button onclick="window.print()" class="px-4 py-2.5 bg-slate-800 hover:bg-slate-900 text-white rounded-xl text-sm font-medium shadow-sm transition flex items-center gap-2">
+            <i data-lucide="printer" class="w-4 h-4"></i> พิมพ์รายงาน PDF
+          </button>
+        </div>
+      </div>
+
+      <!-- KPI Summary Cards (4 Cards) -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+        <div class="glass-card rounded-3xl p-6 border-l-4 border-blue-600">
+          <div class="flex justify-between items-start">
+            <div>
+              <p class="text-xs font-medium text-slate-500 uppercase">นักศึกษาลงทะเบียนทั้งหมด</p>
+              <h3 id="kpi-total" class="text-3xl font-bold text-slate-900 mt-1">0</h3>
+              <p class="text-xs text-slate-400 mt-1">Total Enrolled Students</p>
+            </div>
+            <div class="w-11 h-11 rounded-2xl bg-blue-100 text-blue-600 flex items-center justify-center">
+              <i data-lucide="users" class="w-6 h-6"></i>
+            </div>
+          </div>
+        </div>
+
+        <div class="glass-card rounded-3xl p-6 border-l-4 border-emerald-500">
+          <div class="flex justify-between items-start">
+            <div>
+              <p class="text-xs font-medium text-slate-500 uppercase">เข้าเรียนตรงเวลา (Present)</p>
+              <div class="flex items-baseline gap-2 mt-1">
+                <h3 id="kpi-present" class="text-3xl font-bold text-emerald-600">0</h3>
+                <span id="kpi-present-pct" class="text-sm font-semibold text-emerald-600">(0%)</span>
+              </div>
+              <p class="text-xs text-slate-400 mt-1">On-Time Check-in</p>
+            </div>
+            <div class="w-11 h-11 rounded-2xl bg-emerald-100 text-emerald-600 flex items-center justify-center">
+              <i data-lucide="check-circle" class="w-6 h-6"></i>
+            </div>
+          </div>
+        </div>
+
+        <div class="glass-card rounded-3xl p-6 border-l-4 border-amber-500">
+          <div class="flex justify-between items-start">
+            <div>
+              <p class="text-xs font-medium text-slate-500 uppercase">มาสาย (Late Arrivals)</p>
+              <div class="flex items-baseline gap-2 mt-1">
+                <h3 id="kpi-late" class="text-3xl font-bold text-amber-600">0</h3>
+                <span id="kpi-late-pct" class="text-sm font-semibold text-amber-600">(0%)</span>
+              </div>
+              <p class="text-xs text-slate-400 mt-1">Checked in after threshold</p>
+            </div>
+            <div class="w-11 h-11 rounded-2xl bg-amber-100 text-amber-600 flex items-center justify-center">
+              <i data-lucide="clock" class="w-6 h-6"></i>
+            </div>
+          </div>
+        </div>
+
+        <div class="glass-card rounded-3xl p-6 border-l-4 border-rose-500">
+          <div class="flex justify-between items-start">
+            <div>
+              <p class="text-xs font-medium text-slate-500 uppercase">ขาดเรียน (Absent)</p>
+              <div class="flex items-baseline gap-2 mt-1">
+                <h3 id="kpi-absent" class="text-3xl font-bold text-rose-600">0</h3>
+                <span id="kpi-absent-pct" class="text-sm font-semibold text-rose-600">(0%)</span>
+              </div>
+              <p class="text-xs text-slate-400 mt-1">No Check-in Record</p>
+            </div>
+            <div class="w-11 h-11 rounded-2xl bg-rose-100 text-rose-600 flex items-center justify-center">
+              <i data-lucide="alert-triangle" class="w-6 h-6"></i>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Charts & At-Risk Warning + Live Attendance Table -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        
+        <!-- Left Column: Charts & Early Warning -->
+        <div class="lg:col-span-5 space-y-6">
+          <div class="glass-card rounded-3xl p-6">
+            <h3 class="text-base font-bold text-slate-900 mb-4 flex items-center gap-2">
+              <i data-lucide="pie-chart" class="w-4 h-4 text-blue-600"></i> สัดส่วนสถานะการเข้าเรียน (Attendance Breakdown)
+            </h3>
+            <div class="h-56 flex justify-center">
+              <canvas id="pieChart"></canvas>
+            </div>
+          </div>
+
+          <div class="glass-card rounded-3xl p-6">
+            <h3 class="text-base font-bold text-slate-900 mb-4 flex items-center gap-2">
+              <i data-lucide="trending-up" class="w-4 h-4 text-blue-600"></i> แนวโน้มการเข้าเรียนรายคาบ (%)
+            </h3>
+            <div class="h-48">
+              <canvas id="trendChart"></canvas>
+            </div>
+          </div>
+
+          <!-- Early Warning System (<80% Attendance) -->
+          <div class="glass-card rounded-3xl p-6 border border-rose-200 bg-rose-50/40">
+            <div class="flex items-center gap-2.5 text-rose-700 font-bold text-base mb-3">
+              <i data-lucide="shield-alert" class="w-5 h-5"></i>
+              <span>ระบบแจ้งเตือนผู้เรียนกลุ่มเสี่ยง (< 80%)</span>
+            </div>
+            <div id="at-risk-list" class="space-y-2 text-sm text-slate-600">
+              <p class="text-xs text-slate-500">กำลังตรวจสอบเกณฑ์เวลาเรียนสะสม...</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right Column: Live Student Attendance Roster -->
+        <div class="lg:col-span-7 glass-card rounded-3xl p-6">
+          <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 mb-4">
+            <div>
+              <h3 class="text-lg font-bold text-slate-900">รายชื่อและบันทึกเวลาเข้าเรียนแบบเรียลไทม์</h3>
+              <p class="text-xs text-slate-500">อัปเดตอัตโนมัติจากฐานข้อมูล Google Sheets</p>
+            </div>
+            <span class="px-3 py-1 bg-blue-50 text-blue-700 rounded-full text-xs font-medium">Live Attendance Log</span>
+          </div>
+
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse" id="attendance-table">
+              <thead>
+                <tr class="border-b border-slate-200 text-xs font-semibold text-slate-500 uppercase bg-slate-50/80">
+                  <th class="py-3.5 px-4 rounded-tl-xl">รหัสนักศึกษา</th>
+                  <th class="py-3.5 px-4">ชื่อ - นามสกุล</th>
+                  <th class="py-3.5 px-4">เวลาเช็กชื่อ</th>
+                  <th class="py-3.5 px-4">สถานะ</th>
+                  <th class="py-3.5 px-4 rounded-tr-xl">ช่องทาง</th>
+                </tr>
+              </thead>
+              <tbody id="roster-tbody" class="divide-y divide-slate-100 text-sm">
+                <tr><td colspan="5" class="py-8 text-center text-slate-400">กำลังโหลดข้อมูล...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+      </div>
+    </section>
+
+    <!-- ========================================== -->
+    <!-- TAB 4: ADMIN / MASTER DATA MANAGEMENT      -->
+    <!-- ========================================== -->
+    <section id="view-admin" class="view-section hidden">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        
+        <!-- Add Student Form -->
+        <div class="lg:col-span-5 glass-card rounded-3xl p-6 sm:p-8">
+          <h2 class="text-xl font-bold text-slate-900 mb-1">ลงทะเบียนนักศึกษาใหม่</h2>
+          <p class="text-xs text-slate-500 mb-6">เพิ่มข้อมูลนักศึกษาเข้าสู่ตาราง Students บน Google Sheets</p>
+
+          <div class="space-y-4">
+            <div>
+              <label class="block text-xs font-medium text-slate-700 mb-1">รหัสนักศึกษา (Primary Key)</label>
+              <input type="text" id="new-stu-id" placeholder="6612040106" class="w-full px-4 py-2.5 bg-white border border-slate-300 rounded-xl text-sm outline-none focus:ring-2 focus:ring-blue-600">
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-slate-700 mb-1">ชื่อ - นามสกุล</label>
+              <input type="text" id="new-stu-name" placeholder="นายกิตติพงษ์ เจริญสุข" class="w-full px-4 py-2.5 bg-white border border-slate-300 rounded-xl text-sm outline-none focus:ring-2 focus:ring-blue-600">
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-slate-700 mb-1">สาขาวิชา</label>
+              <input type="text" id="new-stu-dept" value="วิทยาการคอมพิวเตอร์" class="w-full px-4 py-2.5 bg-white border border-slate-300 rounded-xl text-sm outline-none focus:ring-2 focus:ring-blue-600">
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-slate-700 mb-1">อีเมลสถาบัน</label>
+              <input type="email" id="new-stu-email" placeholder="6612040106@northbkk.ac.th" class="w-full px-4 py-2.5 bg-white border border-slate-300 rounded-xl text-sm outline-none focus:ring-2 focus:ring-blue-600">
+            </div>
+            <button onclick="handleAddStudent()" class="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-medium text-sm shadow-md transition flex items-center justify-center gap-2">
+              <i data-lucide="user-plus" class="w-4 h-4"></i> บันทึกข้อมูลนักศึกษา
+            </button>
+          </div>
+        </div>
+
+        <!-- Student Master List -->
+        <div class="lg:col-span-7 glass-card rounded-3xl p-6 sm:p-8">
+          <div class="flex justify-between items-center mb-4">
+            <div>
+              <h3 class="text-lg font-bold text-slate-900">ฐานข้อมูลรายชื่อนักศึกษาในระบบ</h3>
+              <p class="text-xs text-slate-500">ข้อมูลเชื่อมโยงแบบ Relational Database (Students Sheet)</p>
+            </div>
+            <button onclick="initApp()" class="text-xs bg-slate-100 hover:bg-slate-200 px-3 py-2 rounded-xl font-medium text-slate-700">
+              รีเฟรชรายชื่อ
+            </button>
+          </div>
+
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse">
+              <thead>
+                <tr class="border-b border-slate-200 text-xs font-semibold text-slate-500 bg-slate-50">
+                  <th class="py-3 px-4">รหัสนักศึกษา</th>
+                  <th class="py-3 px-4">ชื่อ - นามสกุล</th>
+                  <th class="py-3 px-4">สาขาวิชา</th>
+                  <th class="py-3 px-4">อีเมล</th>
+                </tr>
+              </thead>
+              <tbody id="admin-students-tbody" class="divide-y divide-slate-100 text-sm"></tbody>
+            </table>
+          </div>
+        </div>
+
+      </div>
+    </section>
+
+  </main>
+
+  <script>
+    let appState = { courses: [], students: [], sessions: [] };
+    let html5QrCode = null;
+    let pieChartInstance = null;
+    let trendChartInstance = null;
+    let currentDashboardRoster = [];
+
+    document.addEventListener('DOMContentLoaded', () => {
+      lucide.createIcons();
+      initApp();
+    });
+
+    function switchTab(tabName) {
+      document.querySelectorAll('.view-section').forEach(el => el.classList.add('hidden'));
+      document.getElementById('view-' + tabName).classList.remove('hidden');
+
+      document.querySelectorAll('.tab-btn').forEach(btn => {
+        btn.classList.remove('tab-active');
+        btn.classList.add('text-blue-100');
+      });
+      const activeBtn = document.getElementById('tab-' + tabName);
+      activeBtn.classList.add('tab-active');
+      activeBtn.classList.remove('text-blue-100');
+
+      if (tabName !== 'student' && html5QrCode) {
+        stopScanner();
+      }
+      if (tabName === 'dashboard') {
+        loadDashboardData();
+      }
+    }
+
+    function initApp() {
+      google.script.run.withSuccessHandler(data => {
+        appState = data;
+        populateSelects();
+        renderAdminStudents();
+        if (data.courses.length > 0) {
+          onDashCourseChange();
+        }
+      }).getInitialData();
+    }
+
+    function populateSelects() {
+      const lecCourse = document.getElementById('lec-course-select');
+      const dashCourse = document.getElementById('dash-course-select');
+      lecCourse.innerHTML = '';
+      dashCourse.innerHTML = '';
+
+      appState.courses.forEach(c => {
+        const opt1 = new Option(`${c.id} - ${c.name} (Sec ${c.section})`, c.id);
+        const opt2 = new Option(`${c.id} - ${c.name}`, c.id);
+        lecCourse.add(opt1);
+        dashCourse.add(opt2);
+      });
+    }
+
+    function onDashCourseChange() {
+      const courseId = document.getElementById('dash-course-select').value;
+      const dashSession = document.getElementById('dash-session-select');
+      dashSession.innerHTML = '';
+
+      const filtered = appState.sessions.filter(s => s.courseId === courseId);
+      if (filtered.length === 0) {
+        dashSession.add(new Option('-- ยังไม่มีคาบเรียนในวิชานี้ --', ''));
+      } else {
+        filtered.forEach(s => {
+          dashSession.add(new Option(`${s.sessionName} (${s.sessionId.slice(-6)})`, s.sessionId));
+        });
+      }
+      loadDashboardData();
+    }
+
+    // --- QR Scanner (Student) ---
+    function startScanner() {
+      const stuId = document.getElementById('stu-checkin-id').value.trim();
+      if (!stuId) {
+        Swal.fire({ icon: 'warning', title: 'กรุณากรอกรหัสนักศึกษา', text: 'โปรดระบุรหัสนักศึกษาของคุณก่อนเปิดกล้องสแกน', confirmButtonColor: '#1e3a8a' });
+        return;
+      }
+
+      document.getElementById('scanner-placeholder').classList.add('hidden');
+      document.getElementById('btn-stop-scan').classList.remove('hidden');
+
+      html5QrCode = new Html5Qrcode("qr-reader");
+      html5QrCode.start(
+        { facingMode: "environment" },
+        { fps: 10, qrbox: { width: 240, height: 240 } },
+        (decodedText) => {
+          stopScanner();
+          processCheckIn(decodedText, stuId, 'QR Scan');
+        },
+        (errorMessage) => {}
+      ).catch(err => {
+        Swal.fire({ icon: 'error', title: 'ไม่สามารถเปิดกล้องได้', text: 'กรุณาอนุญาตสิทธิ์การใช้กล้อง หรือกรอกรหัสเซสชันด้านล่างแทน' });
+        stopScanner();
+      });
+    }
+
+    function stopScanner() {
+      if (html5QrCode) {
+        html5QrCode.stop().then(() => {
+          html5QrCode.clear();
+          html5QrCode = null;
+        }).catch(() => {});
+      }
+      document.getElementById('scanner-placeholder').classList.remove('hidden');
+      document.getElementById('btn-stop-scan').classList.add('hidden');
+    }
+
+    function handleManualCheckIn() {
+      const stuId = document.getElementById('stu-checkin-id').value.trim();
+      const token = document.getElementById('manual-session-token').value.trim();
+      if (!stuId || !token) {
+        Swal.fire({ icon: 'warning', title: 'ข้อมูลไม่ครบถ้วน', text: 'กรุณากรอกทั้งรหัสนักศึกษาและรหัสเซสชัน' });
+        return;
+      }
+      processCheckIn(token, stuId, 'Manual Token');
+    }
+
+    function processCheckIn(sessionId, studentId, method) {
+      Swal.fire({ title: 'กำลังบันทึกเวลาเข้าเรียน...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+
+      google.script.run.withSuccessHandler(res => {
+        if (res.success) {
+          const isPresent = res.status === 'Present';
+          Swal.fire({
+            icon: 'success',
+            title: isPresent ? 'เช็กชื่อสำเร็จ (ตรงเวลา)' : 'เช็กชื่อสำเร็จ (มาสาย)',
+            html: `
+              <div class="text-left bg-slate-50 p-4 rounded-xl text-sm space-y-1 border">
+                <p><strong>นักศึกษา:</strong> ${res.studentName} (${res.studentId})</p>
+                <p><strong>รายวิชา:</strong> ${res.courseId}</p>
+                <p><strong>คาบเรียน:</strong> ${res.sessionName}</p>
+                <p><strong>เวลาบันทึก:</strong> ${res.time}</p>
+                <p><strong>สถานะ:</strong> <span class="font-bold ${isPresent ? 'text-emerald-600' : 'text-amber-600'}">${isPresent ? 'เข้าเรียนตรงเวลา' : 'มาสาย'}</span></p>
+              </div>
+            `,
+            confirmButtonColor: '#1e3a8a'
+          });
+          document.getElementById('history-student-id').value = studentId;
+          loadStudentHistory();
+        } else {
+          Swal.fire({ icon: 'error', title: 'ไม่สามารถเช็กชื่อได้', text: res.message, confirmButtonColor: '#dc2626' });
+        }
+      }).submitAttendance(sessionId, studentId, method);
+    }
+
+    // --- Student History ---
+    function loadStudentHistory() {
+      const stuId = document.getElementById('history-student-id').value.trim();
+      if (!stuId) return;
+
+      const container = document.getElementById('student-history-result');
+      container.innerHTML = '<p class="text-center text-sm text-slate-400 py-6">กำลังดึงข้อมูลประวัติการเข้าเรียน...</p>';
+
+      google.script.run.withSuccessHandler(res => {
+        if (!res.success) {
+          container.innerHTML = `<div class="p-4 bg-rose-50 text-rose-700 rounded-2xl text-sm text-center">${res.message}</div>`;
+          return;
+        }
+
+        const isEligible = res.attendanceRate >= 80;
+        let logsHtml = res.logs.map(l => `
+          <div class="flex justify-between items-center p-3 bg-white rounded-xl border border-slate-100 shadow-sm">
+            <div>
+              <p class="text-xs font-bold text-slate-800">${l.courseId} - ${l.sessionName}</p>
+              <p class="text-[11px] text-slate-400">${l.timestamp}</p>
+            </div>
+            <span class="px-2.5 py-1 rounded-lg text-xs font-semibold ${l.status === 'Present' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}">
+              ${l.status === 'Present' ? 'ตรงเวลา' : 'มาสาย'}
+            </span>
+          </div>
+        `).join('');
+
+        if (res.logs.length === 0) logsHtml = '<p class="text-xs text-slate-400 text-center py-4">ยังไม่มีประวัติการเช็กชื่อ</p>';
+
+        container.innerHTML = `
+          <div class="p-4 rounded-2xl ${isEligible ? 'bg-emerald-50 border border-emerald-200' : 'bg-rose-50 border border-rose-200'}">
+            <div class="flex justify-between items-center">
+              <div>
+                <p class="text-sm font-bold text-slate-900">${res.student.name}</p>
+                <p class="text-xs text-slate-500">เข้าเรียน ${res.totalAttended} จาก ${res.totalSessions} คาบ</p>
+              </div>
+              <div class="text-right">
+                <span class="text-2xl font-bold ${isEligible ? 'text-emerald-600' : 'text-rose-600'}">${res.attendanceRate}%</span>
+                <p class="text-[11px] font-semibold ${isEligible ? 'text-emerald-700' : 'text-rose-700'}">
+                  ${isEligible ? '✓ มีสิทธิ์สอบปลายภาค' : '⚠ เสี่ยงหมดสิทธิ์สอบ'}
+                </p>
+              </div>
+            </div>
+          </div>
+          <div class="space-y-2 max-h-56 overflow-y-auto pr-1">${logsHtml}</div>
+        `;
+      }).getStudentHistory(stuId);
+    }
+
+    // --- Lecturer Generate QR ---
+    function generateDynamicQR() {
+      const courseId = document.getElementById('lec-course-select').value;
+      const sessionName = document.getElementById('lec-session-name').value.trim();
+      const lateMin = document.getElementById('lec-late-min').value;
+      const expireMin = document.getElementById('lec-expire-min').value;
+
+      if (!sessionName) {
+        Swal.fire({ icon: 'warning', title: 'กรุณาระบุชื่อหัวข้อคาบเรียน' });
+        return;
+      }
+
+      const btn = document.getElementById('btn-gen-qr');
+      btn.disabled = true;
+      btn.innerHTML = 'กำลังสร้าง Dynamic QR Code...';
+
+      google.script.run.withSuccessHandler(res => {
+        btn.disabled = false;
+        btn.innerHTML = '<i data-lucide="qr-code" class="w-5 h-5"></i> สร้างคิวอาร์โค้ดเช็กชื่อทันที';
+        lucide.createIcons();
+
+        if (res.success) {
+          document.getElementById('qr-empty-state').classList.add('hidden');
+          document.getElementById('qr-active-display').classList.remove('hidden');
+
+          document.getElementById('disp-course-title').innerText = res.courseId;
+          document.getElementById('disp-session-name').innerText = res.sessionName;
+          document.getElementById('disp-token-text').innerText = res.sessionId;
+          document.getElementById('disp-late-info').innerText = `ภายใน ${res.lateAfterMin} นาทีแรก`;
+
+          const expDate = new Date(res.expireAt);
+          document.getElementById('disp-expire-info').innerText = expDate.toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' }) + ' น.';
+
+          const qrContainer = document.getElementById('qrcode-canvas');
+          qrContainer.innerHTML = '';
+          new QRCode(qrContainer, {
+            text: res.sessionId,
+            width: 220,
+            height: 220,
+            colorDark: "#0f172a",
+            colorLight: "#ffffff",
+            correctLevel: QRCode.CorrectLevel.H
+          });
+
+          initApp(); // อัปเดตรายการ Session ใหม่
+        }
+      }).createClassSession(courseId, sessionName, lateMin, expireMin);
+    }
+
+    function copySessionToken() {
+      const token = document.getElementById('disp-token-text').innerText;
+      navigator.clipboard.writeText(token);
+      Swal.fire({ toast: true, position: 'top-end', icon: 'success', title: 'คัดลอกรหัสเซสชันแล้ว', showConfirmButton: false, timer: 1800 });
+    }
+
+    // --- Dashboard Analytics ---
+    function loadDashboardData() {
+      const courseId = document.getElementById('dash-course-select').value;
+      const sessionId = document.getElementById('dash-session-select').value;
+      if (!courseId) return;
+
+      google.script.run.withSuccessHandler(stats => {
+        currentDashboardRoster = stats.roster;
+        const total = stats.totalStudents || 1;
+
+        document.getElementById('kpi-total').innerText = stats.totalStudents;
+        document.getElementById('kpi-present').innerText = stats.present;
+        document.getElementById('kpi-present-pct').innerText = `(${Math.round((stats.present / total) * 100)}%)`;
+        document.getElementById('kpi-late').innerText = stats.late;
+        document.getElementById('kpi-late-pct').innerText = `(${Math.round((stats.late / total) * 100)}%)`;
+        document.getElementById('kpi-absent').innerText = stats.absent;
+        document.getElementById('kpi-absent-pct').innerText = `(${Math.round((stats.absent / total) * 100)}%)`;
+
+        // Render Roster Table
+        const tbody = document.getElementById('roster-tbody');
+        tbody.innerHTML = stats.roster.map(r => {
+          let badge = '';
+          if (r.status === 'Present') badge = '<span class="px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-700">Present</span>';
+          else if (r.status === 'Late') badge = '<span class="px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-100 text-amber-700">Late</span>';
+          else badge = '<span class="px-2.5 py-1 rounded-full text-xs font-semibold bg-rose-100 text-rose-700">Absent</span>';
+
+          return `
+            <tr class="hover:bg-slate-50/80 transition">
+              <td class="py-3 px-4 font-mono text-xs font-semibold text-slate-700">${r.studentId}</td>
+              <td class="py-3 px-4 font-medium text-slate-900">${r.name}</td>
+              <td class="py-3 px-4 text-xs text-slate-500">${r.checkInTime}</td>
+              <td class="py-3 px-4">${badge}</td>
+              <td class="py-3 px-4 text-xs text-slate-500">${r.method}</td>
+            </tr>
+          `;
+        }).join('');
+
+        // Render At-Risk Warning
+        const riskBox = document.getElementById('at-risk-list');
+        if (stats.atRiskStudents.length === 0) {
+          riskBox.innerHTML = '<p class="text-xs text-emerald-700 font-medium">✓ นักศึกษาทุกคนมีเวลาเรียนผ่านเกณฑ์ 80% ในขณะนี้</p>';
+        } else {
+          riskBox.innerHTML = stats.atRiskStudents.map(st => `
+            <div class="flex justify-between items-center bg-white p-2.5 rounded-xl border border-rose-200">
+              <div>
+                <p class="text-xs font-bold text-slate-800">${st.id} ${st.name}</p>
+                <p class="text-[11px] text-slate-500">เข้าเรียน ${st.attended}/${st.total} คาบ</p>
+              </div>
+              <span class="px-2 py-1 bg-rose-100 text-rose-700 rounded-lg text-xs font-bold">${st.rate}%</span>
+            </div>
+          `).join('');
+        }
+
+        renderCharts(stats);
+      }).getDashboardStats(courseId, sessionId);
+    }
+
+    function renderCharts(stats) {
+      // Pie Chart
+      const ctxPie = document.getElementById('pieChart').getContext('2d');
+      if (pieChartInstance) pieChartInstance.destroy();
+      pieChartInstance = new Chart(ctxPie, {
+        type: 'doughnut',
+        data: {
+          labels: ['เข้าเรียนตรงเวลา (Present)', 'มาสาย (Late)', 'ขาดเรียน (Absent)'],
+          datasets: [{
+            data: [stats.present, stats.late, stats.absent],
+            backgroundColor: ['#10b981', '#f59e0b', '#ef4444'],
+            borderWidth: 0
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { position: 'bottom', labels: { font: { family: 'Prompt', size: 11 } } } },
+          cutout: '65%'
+        }
+      });
+
+      // Trend Chart
+      const ctxTrend = document.getElementById('trendChart').getContext('2d');
+      if (trendChartInstance) trendChartInstance.destroy();
+      trendChartInstance = new Chart(ctxTrend, {
+        type: 'bar',
+        data: {
+          labels: stats.trend.labels.length ? stats.trend.labels : ['ยังไม่มีข้อมูล'],
+          datasets: [{
+            label: 'ร้อยละการเข้าเรียน (%)',
+            data: stats.trend.rates.length ? stats.trend.rates : [0],
+            backgroundColor: '#2563eb',
+            borderRadius: 6
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          scales: { y: { beginAtZero: true, max: 100 } },
+          plugins: { legend: { display: false } }
+        }
+      });
+    }
+
+    function exportToCSV() {
+      if (!currentDashboardRoster.length) return;
+      let csv = '\uFEFFรหัสนักศึกษา,ชื่อ-นามสกุล,สาขาวิชา,เวลาเช็กชื่อ,สถานะ,ช่องทาง\n';
+      currentDashboardRoster.forEach(r => {
+        csv += `"${r.studentId}","${r.name}","${r.dept}","${r.checkInTime}","${r.status}","${r.method}"\n`;
+      });
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(blob);
+      link.download = 'NBU_Attendance_Report.csv';
+      link.click();
+    }
+
+    // --- Admin Add Student ---
+    function handleAddStudent() {
+      const id = document.getElementById('new-stu-id').value.trim();
+      const name = document.getElementById('new-stu-name').value.trim();
+      const dept = document.getElementById('new-stu-dept').value.trim();
+      const email = document.getElementById('new-stu-email').value.trim();
+
+      if (!id || !name) {
+        Swal.fire({ icon: 'warning', title: 'กรุณากรอกรหัสนักศึกษาและชื่อ-นามสกุล' });
+        return;
+      }
+
+      google.script.run.withSuccessHandler(res => {
+        if (res.success) {
+          Swal.fire({ icon: 'success', title: 'สำเร็จ', text: res.message, timer: 1500, showConfirmButton: false });
+          document.getElementById('new-stu-id').value = '';
+          document.getElementById('new-stu-name').value = '';
+          document.getElementById('new-stu-email').value = '';
+          initApp();
+        } else {
+          Swal.fire({ icon: 'error', title: 'ผิดพลาด', text: res.message });
+        }
+      }).addStudent(id, name, dept, email);
+    }
+
+    function renderAdminStudents() {
+      const tbody = document.getElementById('admin-students-tbody');
+      tbody.innerHTML = appState.students.map(s => `
+        <tr class="hover:bg-slate-50">
+          <td class="py-3 px-4 font-mono text-xs font-semibold">${s.id}</td>
+          <td class="py-3 px-4 font-medium">${s.name}</td>
+          <td class="py-3 px-4 text-xs text-slate-600">${s.dept}</td>
+          <td class="py-3 px-4 text-xs text-slate-500">${s.email}</td>
+        </tr>
+      `).join('');
+    }
+  </script>
+</body>
+</html>
